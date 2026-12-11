@@ -61,15 +61,23 @@ Dans le dépôt : **Settings → Pages → Source : GitHub Actions**.
 - **Copie de sécurité** : à la première ouverture de cette version, vos données sont copiées telles quelles (clé `budget-app-v1-avant-maj`) ; le bouton « Copie d'avant la mise à jour » les exporte. Le format de stockage n'a pas changé : vos données existantes sont conservées, seules des échéances futures sont ajoutées aux récurrents.
 - Raccourcis ← / → pour changer de mois.
 
-## Budget jumeau
+## Budgets jumeaux
 
-Bouton **Réel / 👯 Jumeau** en haut de l'écran. Le jumeau est une **copie de tes chiffres actuels**, enregistrée à part (`budget-app-v1-jumeau`) : tu peux y ajouter, modifier ou supprimer des lignes, récurrents, crédits, solde de départ, etc., et voir l'effet sur le solde prévu, l'équilibre et la vue de l'année, **sans jamais écrire dans ton budget réel**.
+Bouton **Réel** et menu **👯 Jumeaux** en haut de l'écran. Un jumeau est une **copie de tes chiffres actuels**, enregistrée à part (jusqu'à 10, chacun avec son nom : « voiture », « déménagement »…). Tu y modifies tout comme d'habitude (lignes, récurrents, crédits, solde de départ, plafonds…) et tu vois l'effet sur le solde prévu, l'équilibre et la vue de l'année, **sans jamais écrire dans ton budget réel**.
 
-- Le jumeau se crée au premier clic sur « 👯 Jumeau » (copie exacte du réel).
-- Dans « Plus d'options » : **recopier mes chiffres réels dans le jumeau** (annulable) ou **supprimer le jumeau**.
-- **Comparaison** : dans le jumeau, un tableau montre le solde réel, le solde jumeau et l'écart (fin du mois affiché, fin d'année, dans 12 mois).
-- **Appliquer le jumeau à mon budget réel** (dans « Plus d'options », en mode jumeau) : le réel actuel est mis de côté (`budget-app-v1-avant-jumeau`) et l'action est annulable juste après.
-- Un bandeau et une couleur orange rappellent que tu es dans le jumeau ; les exports sont nommés `budget-jumeau-…`.
+- **Créer** : menu 👯 → « ＋ Nouveau jumeau… » (copie exacte du réel). **Renommer**, **dupliquer**, **recopier le réel** (annulable) et **supprimer** sont dans « Plus d'options ».
+- **Comparaison** : dans un jumeau, un tableau (fin du mois affiché, fin d'année, dans 12 mois) et un **graphique sur 12 mois** montrent réel, jumeau et écart.
+- **Appliquer à mon budget réel** : le réel actuel est mis de côté (`budget-app-v1-avant-jumeau`) et l'action est annulable juste après.
+- Un bandeau et la couleur orange rappellent que tu es dans un jumeau ; les exports sont nommés `budget-jumeau-…`.
+- L'ancien jumeau unique (version précédente) est converti automatiquement en premier jumeau.
+
+## Plafonds et objectifs d'épargne
+
+Dans « Plus d'options » :
+
+- **Plafond par catégorie** (€/mois) : la répartition du mois affiche « reste X » ou « dépassé de X » (barre orange à 85 %, rouge au-delà).
+- **Objectifs d'épargne** : montant visé, déjà mis de côté, date cible facultative. L'appli calcule la somme à mettre de côté chaque mois et signale si le solde prévu à la date cible ne suffit pas. ➕ ajoute une somme, ✎ change le montant visé.
+- Plafonds et objectifs font partie des données (export/import JSON, jumeaux) ; les anciennes données restent inchangées.
 
 ## Tests
 

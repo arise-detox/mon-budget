@@ -8,13 +8,15 @@ import { JSDOM } from "jsdom";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const NOW = "2026-11-13T12:00:00", TODAY = "2026-11-13", KEY = "budget-app-v1";
 
-function boot(seed, { confirmAnswer = true } = {}) {
+function boot(seed, { confirmAnswer = true, extra = {} } = {}) {
   const dom = new JSDOM(html, {
     url: "http://localhost/", runScripts: "dangerously", pretendToBeVisual: true,
     beforeParse(w) {
       const R = w.Date, t = new R(NOW).getTime();
       w.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(t); } static now() { return t; } };
       if (seed != null) w.localStorage.setItem(KEY, seed);
+      for (const [k, v] of Object.entries(extra)) w.localStorage.setItem(k, v);
+      w.prompt = (_m, def) => (w.__prompt !== undefined ? w.__prompt : def);
       w.confirm = () => confirmAnswer; w.alert = () => {}; w.scrollTo = () => {};
     },
   });
@@ -147,32 +149,77 @@ test("export CSV : séparateur « ; », montants signés, pas d'injection de for
 });
 
 // ---------- Budget jumeau ----------
-const TWIN = KEY + "-jumeau";
 const click = (w, id) => w.document.getElementById(id).click();
-
-test("jumeau : copie exacte, modifications isolées, réel jamais touché", async () => {
-  const seed = JSON.stringify(oldData());
-  const w = boot(seed), d = w.document;
-  const realBefore = w.localStorage.getItem(KEY);
-  click(w, "mode-twin");                                         // crée le jumeau puis l'ouvre
-  assert.equal(d.body.dataset.mode, "twin");
-  assert.equal(d.getElementById("twin-bar").hidden, false);
-  assert.deepEqual(JSON.parse(w.localStorage.getItem(TWIN)), JSON.parse(realBefore), "le jumeau démarre en copie exacte");
-  d.getElementById("label").value = "Voiture"; d.getElementById("amount").value = "9000"; d.getElementById("cat").value = "Test";
+const twinList = w => JSON.parse(w.localStorage.getItem(KEY + "-jumeaux") || "[]");
+const twinRaw = (w, i = 0) => w.localStorage.getItem(KEY + "-jumeau-" + twinList(w)[i].id);
+const pick = (w, v) => { const sel = w.document.getElementById("twin-sel"); sel.value = v; sel.dispatchEvent(new w.Event("change")); };
+const newTwin = (w, name = "Scénario") => { w.__prompt = name; pick(w, "__new"); };
+const addLine = async (w, label, amount) => {
+  const d = w.document;
+  d.getElementById("label").value = label; d.getElementById("amount").value = String(amount);
   d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
   await tick(250);
-  assert.ok(JSON.parse(w.localStorage.getItem(TWIN)).items.some(i => i.label === "Voiture"), "la modification est dans le jumeau");
+};
+
+test("jumeau : copie exacte, modifications isolées, réel jamais touché", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  const realBefore = w.localStorage.getItem(KEY);
+  newTwin(w, "Voiture");
+  assert.equal(d.body.dataset.mode, "twin");
+  assert.equal(d.getElementById("twin-bar").hidden, false);
+  assert.match(d.getElementById("title").textContent, /Voiture/);
+  const copy = JSON.parse(twinRaw(w)), real = JSON.parse(realBefore);
+  assert.deepEqual(copy.items, real.items); assert.equal(copy.start, real.start);
+  await addLine(w, "Achat voiture", 9000);
+  assert.ok(JSON.parse(twinRaw(w)).items.some(i => i.label === "Achat voiture"), "la modification est dans le jumeau");
   assert.equal(w.localStorage.getItem(KEY), realBefore, "le réel n'a pas bougé d'un octet");
   click(w, "mode-real");
   assert.equal(d.body.dataset.mode, "real");
-  assert.ok(!JSON.parse(w.localStorage.getItem(KEY)).items.some(i => i.label === "Voiture"));
+  assert.ok(!stored(w).items.some(i => i.label === "Achat voiture"));
   assert.equal(w.localStorage.getItem(KEY), realBefore);
 });
 
-test("jumeau : le mode est mémorisé, et sans jumeau on reste en réel", async () => {
+test("plusieurs jumeaux nommés, indépendants les uns des autres", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  const realBefore = w.localStorage.getItem(KEY);
+  newTwin(w, "A"); await addLine(w, "Ligne A", 10);
+  click(w, "mode-real");
+  newTwin(w, "B"); await addLine(w, "Ligne B", 20);
+  assert.deepEqual(twinList(w).map(t => t.name), ["A", "B"]);
+  const [a, b] = [0, 1].map(i => JSON.parse(twinRaw(w, i)).items.map(x => x.label));
+  assert.ok(a.includes("Ligne A") && !a.includes("Ligne B"));
+  assert.ok(b.includes("Ligne B") && !b.includes("Ligne A"));
+  pick(w, twinList(w)[0].id);                                    // retour dans A
+  assert.match(d.getElementById("title").textContent, /A/);
+  assert.match(d.getElementById("list").textContent, /Ligne A/);
+  assert.equal(w.localStorage.getItem(KEY), realBefore);
+});
+
+test("jumeau : renommer et dupliquer", async () => {
   const w = boot(JSON.stringify(oldData()));
-  click(w, "mode-twin");
-  assert.equal(w.localStorage.getItem(KEY + "-mode"), "twin");
+  newTwin(w, "Base"); await addLine(w, "Test", 5);
+  w.__prompt = "Renommé"; click(w, "twin-rename");
+  assert.equal(twinList(w)[0].name, "Renommé");
+  w.__prompt = "Copie"; click(w, "twin-dup");
+  assert.equal(twinList(w).length, 2);
+  assert.ok(JSON.parse(twinRaw(w, 1)).items.some(i => i.label === "Test"), "la copie contient les modifs du jumeau");
+  assert.equal(w.document.getElementById("title").textContent.includes("Copie"), true);
+});
+
+test("jumeau : l'ancien jumeau unique est converti sans perte", () => {
+  const seed = JSON.stringify(oldData()), twinData = JSON.stringify({ ...oldData(), start: 999 });
+  const w = boot(seed, { extra: { [KEY + "-jumeau"]: twinData, [KEY + "-mode"]: "twin" } });
+  assert.equal(w.localStorage.getItem(KEY + "-jumeau"), null);
+  assert.equal(twinList(w).length, 1);
+  assert.equal(JSON.parse(twinRaw(w)).start, 999);
+  assert.equal(w.document.body.dataset.mode, "twin", "il reste ouvert dans le jumeau");
+  assert.equal(w.localStorage.getItem(KEY), seed, "le réel n'a pas bougé");
+});
+
+test("jumeau : le mode est mémorisé, et sans jumeau on reste en réel", () => {
+  const w = boot(JSON.stringify(oldData()));
+  newTwin(w);
+  assert.match(w.localStorage.getItem(KEY + "-mode"), /^twin:/);
   click(w, "mode-real");
   assert.equal(w.localStorage.getItem(KEY + "-mode"), "real");
   assert.equal(boot(null).document.body.dataset.mode, "real");
@@ -180,42 +227,84 @@ test("jumeau : le mode est mémorisé, et sans jumeau on reste en réel", async 
 
 test("jumeau : recopier le réel, puis supprimer le jumeau", async () => {
   const w = boot(JSON.stringify(oldData())), d = w.document;
-  click(w, "mode-twin");
-  d.getElementById("label").value = "Essai"; d.getElementById("amount").value = "1"; 
-  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
-  await tick(250);
-  click(w, "twin-reset");
-  await tick(250);
-  assert.ok(!JSON.parse(w.localStorage.getItem(TWIN)).items.some(i => i.label === "Essai"));
+  newTwin(w); await addLine(w, "Essai", 1);
+  click(w, "twin-reset"); await tick(250);
+  assert.ok(!JSON.parse(twinRaw(w)).items.some(i => i.label === "Essai"));
   click(w, "twin-del");
-  assert.equal(w.localStorage.getItem(TWIN), null);
+  assert.equal(twinList(w).length, 0);
   assert.equal(d.body.dataset.mode, "real");
   assert.equal(stored(w).start, 1234.56);
 });
 
-test("jumeau : comparaison avec le réel (écart nul au départ, puis écart après modif)", async () => {
+test("jumeau : comparaison avec le réel et graphique", async () => {
   const w = boot(JSON.stringify(oldData())), d = w.document;
   assert.equal(d.getElementById("twin-diff").hidden, true, "pas de comparaison en mode réel");
-  click(w, "mode-twin");
+  newTwin(w);
   assert.equal(d.getElementById("twin-diff").hidden, false);
-  assert.equal(d.querySelectorAll("#twin-diff-body .tw-row b.muted").length, 3, "écart nul sur les 3 lignes");
-  d.getElementById("label").value = "Gros achat"; d.getElementById("amount").value = "500";
-  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
-  await tick(250);
+  assert.equal(d.querySelectorAll("#twin-diff-body .tw-row b.muted").length, 3, "écart nul au départ");
+  assert.ok(d.querySelector("#twin-chart svg .c-real") && d.querySelector("#twin-chart svg .c-line"), "deux courbes");
+  await addLine(w, "Gros achat", 500);
   assert.match(d.getElementById("twin-diff-body").textContent, /−500|-500/);
 });
 
 test("jumeau : appliquer au réel met le réel de côté et reste annulable", async () => {
   const w = boot(JSON.stringify(oldData())), d = w.document;
   const realBefore = w.localStorage.getItem(KEY);
-  click(w, "mode-twin");
-  d.getElementById("label").value = "Voyage"; d.getElementById("amount").value = "800";
-  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
-  await tick(250);
+  newTwin(w); await addLine(w, "Voyage", 800);
   click(w, "twin-apply");
   assert.equal(d.body.dataset.mode, "real");
-  assert.ok(stored(w).items.some(i => i.label === "Voyage"), "le réel contient maintenant le jumeau");
-  assert.equal(w.localStorage.getItem(KEY + "-avant-jumeau"), realBefore, "ancien réel conservé");
+  assert.ok(stored(w).items.some(i => i.label === "Voyage"));
+  assert.equal(w.localStorage.getItem(KEY + "-avant-jumeau"), realBefore);
   d.getElementById("toast-u").click();
   assert.equal(w.localStorage.getItem(KEY), realBefore, "annulation : réel d'origine restauré");
+});
+
+// ---------- Plafonds et objectifs ----------
+test("anciennes données : plafonds et objectifs vides, rien d'autre ne change", () => {
+  const before = oldData(), after = stored(boot(JSON.stringify(before)));
+  assert.deepEqual(after.caps, {}); assert.deepEqual(after.goals, []);
+  assert.equal(after.start, before.start);
+});
+
+test("plafond par catégorie : barre, dépassement, retrait annulable", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  d.getElementById("cap-cat").value = "Courses"; d.getElementById("cap-amt").value = "50";
+  d.getElementById("cap-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(250);
+  assert.equal(stored(w).caps.Courses, 50);
+  assert.match(d.getElementById("cats-body").textContent, /dépassé de .*4,30/);   // 54,30 dépensés
+  assert.match(d.getElementById("cap-list").textContent, /Courses/);
+  d.querySelector('#cap-list button[data-act="del"]').click();
+  await tick(250);
+  assert.deepEqual(stored(w).caps, {});
+  d.getElementById("toast-u").click(); await tick(250);
+  assert.equal(stored(w).caps.Courses, 50);
+});
+
+test("objectif d'épargne : calcul mensuel, ajout d'une somme, atteint", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  d.getElementById("g-name").value = "Vacances"; d.getElementById("g-target").value = "1200";
+  d.getElementById("g-saved").value = "200"; d.getElementById("g-date").value = "2027-02-13";
+  d.getElementById("goal-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(250);
+  const g = stored(w).goals[0];
+  assert.equal(g.target, 1200); assert.equal(g.saved, 200);
+  assert.match(d.getElementById("goal-list").textContent, /reste 1\s?000,00.*\/mois pendant 3 mois/);
+  w.__prompt = "1000"; d.querySelector('#goal-list button[data-act="add"]').click();
+  await tick(250);
+  assert.equal(stored(w).goals[0].saved, 1200);
+  assert.match(d.getElementById("goal-list").textContent, /atteint/);
+});
+
+test("import : plafonds et objectifs sont repris et nettoyés", async () => {
+  const w = boot(JSON.stringify(oldData()));
+  w.document.getElementById("import");
+  const data = { ...oldData(), caps: { Loisirs: 80, Vide: -3 }, goals: [{ name: "X", target: 10 }, { name: "", target: 5 }] };
+  const f = new w.File([JSON.stringify(data)], "b.json", { type: "application/json" });
+  const input = w.document.getElementById("import");
+  Object.defineProperty(input, "files", { value: [f] });
+  input.dispatchEvent(new w.Event("change"));
+  await tick(300);
+  assert.deepEqual({ ...stored(w).caps }, { Loisirs: 80 });
+  assert.equal(stored(w).goals.length, 1);
 });
