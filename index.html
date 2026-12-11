@@ -58,6 +58,8 @@ li.rv .d{color:var(--muted);font-size:.8rem;white-space:nowrap}
 li.rv.dup{opacity:.55}
 body[data-mode=twin]{--accent:#d97706}
 #twin-bar{margin-bottom:12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--warn) 18%,transparent);font-size:.9rem;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.tw-row{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:6px;padding:6px 0;text-align:right;font-variant-numeric:tabular-nums;font-size:.86rem;border-top:1px solid var(--line)}
+.tw-row span:first-child{text-align:left}.tw-head{color:var(--muted);font-size:.72rem;border-top:0}
 .modes{display:flex}.modes button{border-radius:0;padding:6px 12px}.modes button:first-child{border-radius:8px 0 0 8px}.modes button:last-child{border-radius:0 8px 8px 0;border-left:0}
 .modes button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 
@@ -143,6 +145,11 @@ li.ed .btns{display:flex;gap:6px;align-items:end}
     <div class="kpi"><small id="k-end-l">Prévu fin de mois</small><b id="k-end"></b></div>
   </div>
   <p class="foot" style="margin:10px 0 0;justify-content:center">Reporté du mois précédent : <b id="k-open" style="margin-left:4px"></b></p>
+</section>
+
+<section class="card" id="twin-diff" hidden>
+  <strong>👯 Jumeau comparé au réel</strong>
+  <div id="twin-diff-body"></div>
 </section>
 
 <section class="card" id="eq">
@@ -244,6 +251,7 @@ li.ed .btns{display:flex;gap:6px;align-items:end}
     <strong>👯 Budget jumeau</strong>
     <p class="foot" style="margin:4px 0 8px">Une copie de tes chiffres actuels, enregistrée à part sur cet appareil. Dans le mode Jumeau, tout se modifie comme d'habitude (lignes, récurrents, crédits, solde…) sans jamais changer ton budget réel.</p>
     <p id="twin-msg" class="foot" style="margin:0 0 8px" role="status"></p>
+    <button id="twin-apply" type="button" class="primary" hidden>Appliquer le jumeau à mon budget réel</button>
     <button id="twin-reset" type="button">Recopier mes chiffres réels dans le jumeau</button>
     <button id="twin-del" type="button">Supprimer le jumeau</button>
   </section>
@@ -491,10 +499,22 @@ function renderMode() {
   document.title = twinOn ? "Mon Budget (jumeau)" : "Mon Budget";
   const has = lsGet(TWIN_KEY) != null;
   $("twin-msg").textContent = has ? (twinOn ? "Tu es dans le jumeau." : "Un jumeau existe : clique sur « 👯 Jumeau » en haut pour l'ouvrir.") : "Pas encore de jumeau : clique sur « 👯 Jumeau » en haut pour le créer.";
-  $("twin-reset").hidden = !has; $("twin-del").hidden = !has;
+  $("twin-reset").hidden = !has; $("twin-del").hidden = !has; $("twin-apply").hidden = !twinOn;
+}
+function endBal(st, m) { let b = Number(st.start) || 0; for (const i of st.items) if (i.date.slice(0, 7) <= m) b += signed(i); return round(b); }
+function renderTwinDiff() {              // compare le jumeau (affiché) au budget réel enregistré
+  $("twin-diff").hidden = !twinOn; if (!twinOn) return;
+  let real; try { real = JSON.parse(lsGet(KEY)); } catch {}
+  if (!real || !Array.isArray(real.items)) real = JSON.parse(emptyRaw());
+  const cm = ym(new Date());
+  const rows = [[`Fin ${monthLabel(view)}`, view], ["Fin de l'année " + view.slice(0, 4), view.slice(0, 4) + "-12"], ["Dans 12 mois", shiftMonth(cm, 12)]];
+  $("twin-diff-body").innerHTML = `<div class="tw-row tw-head"><span></span><span>Réel</span><span>Jumeau</span><span>Écart</span></div>` + rows.map(([l, m]) => {
+    const r = endBal(real, m), t = endBal(state, m), d = round(t - r);
+    return `<div class="tw-row"><span>${esc(l)}</span><span>${eur0.format(r)}</span><span>${eur0.format(t)}</span><b class="${d === 0 ? "muted" : cls(d)}">${d > 0 ? "+" : ""}${eur0.format(d)}</b></div>`;
+  }).join("");
 }
 function render() {
-  renderMode(); renderBackup();
+  renderMode(); renderBackup(); renderTwinDiff();
   $("month").textContent = monthLabel(view);
   const c = compute(view);
   const set = (id, v, colored) => { const e = $(id); e.textContent = eur.format(v); if (colored) e.className = (e.className.replace(/\b(pos|neg)\b/g, "") + " " + cls(v)).trim(); };
@@ -990,6 +1010,16 @@ $("twin-reset").onclick = () => {
   if (twinOn) { state = load(); reindex(); }
   render();
   toast("Jumeau remis à l'identique du réel", () => { try { localStorage.setItem(TWIN_KEY, old); } catch {} if (twinOn) { state = load(); reindex(); } render(); });
+};
+$("twin-apply").onclick = () => {        // le jumeau devient le budget réel (copie de sécurité du réel, annulable)
+  if (!twinOn) return;
+  if (!confirm("Remplacer ton budget RÉEL par le contenu du jumeau ? Ton budget réel actuel sera mis de côté (annulation possible juste après).")) return;
+  persist();
+  const oldReal = lsGet(KEY), twinRaw = lsGet(TWIN_KEY);
+  try { if (oldReal != null) localStorage.setItem(KEY + "-avant-jumeau", oldReal); localStorage.setItem(KEY, twinRaw); }
+  catch { toast("Impossible d'appliquer le jumeau (stockage plein ou bloqué)."); return; }
+  twinMode(false);
+  toast("Jumeau appliqué à ton budget réel", () => { try { if (oldReal != null) localStorage.setItem(KEY, oldReal); else localStorage.removeItem(KEY); } catch {} state = load(); reindex(); render(); });
 };
 $("twin-del").onclick = () => {
   if (!confirm("Supprimer le jumeau ? Ton budget réel n'est pas touché.")) return;

@@ -67,6 +67,8 @@ Bouton **Réel / 👯 Jumeau** en haut de l'écran. Le jumeau est une **copie de
 
 - Le jumeau se crée au premier clic sur « 👯 Jumeau » (copie exacte du réel).
 - Dans « Plus d'options » : **recopier mes chiffres réels dans le jumeau** (annulable) ou **supprimer le jumeau**.
+- **Comparaison** : dans le jumeau, un tableau montre le solde réel, le solde jumeau et l'écart (fin du mois affiché, fin d'année, dans 12 mois).
+- **Appliquer le jumeau à mon budget réel** (dans « Plus d'options », en mode jumeau) : le réel actuel est mis de côté (`budget-app-v1-avant-jumeau`) et l'action est annulable juste après.
 - Un bandeau et une couleur orange rappellent que tu es dans le jumeau ; les exports sont nommés `budget-jumeau-…`.
 
 ## Tests

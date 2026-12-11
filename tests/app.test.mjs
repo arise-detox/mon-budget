@@ -192,3 +192,30 @@ test("jumeau : recopier le réel, puis supprimer le jumeau", async () => {
   assert.equal(d.body.dataset.mode, "real");
   assert.equal(stored(w).start, 1234.56);
 });
+
+test("jumeau : comparaison avec le réel (écart nul au départ, puis écart après modif)", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  assert.equal(d.getElementById("twin-diff").hidden, true, "pas de comparaison en mode réel");
+  click(w, "mode-twin");
+  assert.equal(d.getElementById("twin-diff").hidden, false);
+  assert.equal(d.querySelectorAll("#twin-diff-body .tw-row b.muted").length, 3, "écart nul sur les 3 lignes");
+  d.getElementById("label").value = "Gros achat"; d.getElementById("amount").value = "500";
+  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(250);
+  assert.match(d.getElementById("twin-diff-body").textContent, /−500|-500/);
+});
+
+test("jumeau : appliquer au réel met le réel de côté et reste annulable", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  const realBefore = w.localStorage.getItem(KEY);
+  click(w, "mode-twin");
+  d.getElementById("label").value = "Voyage"; d.getElementById("amount").value = "800";
+  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(250);
+  click(w, "twin-apply");
+  assert.equal(d.body.dataset.mode, "real");
+  assert.ok(stored(w).items.some(i => i.label === "Voyage"), "le réel contient maintenant le jumeau");
+  assert.equal(w.localStorage.getItem(KEY + "-avant-jumeau"), realBefore, "ancien réel conservé");
+  d.getElementById("toast-u").click();
+  assert.equal(w.localStorage.getItem(KEY), realBefore, "annulation : réel d'origine restauré");
+});
