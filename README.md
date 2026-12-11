@@ -61,6 +61,14 @@ Dans le dépôt : **Settings → Pages → Source : GitHub Actions**.
 - **Copie de sécurité** : à la première ouverture de cette version, vos données sont copiées telles quelles (clé `budget-app-v1-avant-maj`) ; le bouton « Copie d'avant la mise à jour » les exporte. Le format de stockage n'a pas changé : vos données existantes sont conservées, seules des échéances futures sont ajoutées aux récurrents.
 - Raccourcis ← / → pour changer de mois.
 
+## Budget jumeau
+
+Bouton **Réel / 👯 Jumeau** en haut de l'écran. Le jumeau est une **copie de tes chiffres actuels**, enregistrée à part (`budget-app-v1-jumeau`) : tu peux y ajouter, modifier ou supprimer des lignes, récurrents, crédits, solde de départ, etc., et voir l'effet sur le solde prévu, l'équilibre et la vue de l'année, **sans jamais écrire dans ton budget réel**.
+
+- Le jumeau se crée au premier clic sur « 👯 Jumeau » (copie exacte du réel).
+- Dans « Plus d'options » : **recopier mes chiffres réels dans le jumeau** (annulable) ou **supprimer le jumeau**.
+- Un bandeau et une couleur orange rappellent que tu es dans le jumeau ; les exports sont nommés `budget-jumeau-…`.
+
 ## Tests
 
 ```bash

@@ -56,6 +56,10 @@ label.file{cursor:pointer}
 li.rv{grid-template-columns:auto 1fr 6.5em 7.5em;gap:6px 8px}
 li.rv .d{color:var(--muted);font-size:.8rem;white-space:nowrap}
 li.rv.dup{opacity:.55}
+body[data-mode=twin]{--accent:#d97706}
+#twin-bar{margin-bottom:12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--warn) 18%,transparent);font-size:.9rem;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.modes{display:flex}.modes button{border-radius:0;padding:6px 12px}.modes button:first-child{border-radius:8px 0 0 8px}.modes button:last-child{border-radius:0 8px 8px 0;border-left:0}
+.modes button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 
 .hero{text-align:center;padding:18px 14px}
 .hero small{color:var(--muted);font-size:.85rem}
@@ -106,8 +110,13 @@ li.ed .btns{display:flex;gap:6px;align-items:end}
 <body>
 <main>
 <div id="warn" hidden role="alert"></div>
+<div id="twin-bar" hidden><span>👯 <b>Mode jumeau</b> : modifie tout ce que tu veux, ton vrai budget n'est pas touché.</span><button id="twin-back" type="button">Revenir à mon budget réel</button></div>
 <header>
-  <h1>💶 Mon Budget</h1>
+  <h1 id="title">💶 Mon Budget</h1>
+  <div class="modes" role="group" aria-label="Budget affiché">
+    <button id="mode-real" type="button" aria-pressed="true">Réel</button>
+    <button id="mode-twin" type="button" aria-pressed="false" title="Une copie de tes chiffres que tu peux modifier librement">👯 Jumeau</button>
+  </div>
   <div class="nav">
     <button id="prev" aria-label="Mois précédent">◀</button>
     <strong id="month"></strong>
@@ -231,6 +240,14 @@ li.ed .btns{display:flex;gap:6px;align-items:end}
     </div>
   </section>
 
+  <section class="card" id="twin-card">
+    <strong>👯 Budget jumeau</strong>
+    <p class="foot" style="margin:4px 0 8px">Une copie de tes chiffres actuels, enregistrée à part sur cet appareil. Dans le mode Jumeau, tout se modifie comme d'habitude (lignes, récurrents, crédits, solde…) sans jamais changer ton budget réel.</p>
+    <p id="twin-msg" class="foot" style="margin:0 0 8px" role="status"></p>
+    <button id="twin-reset" type="button">Recopier mes chiffres réels dans le jumeau</button>
+    <button id="twin-del" type="button">Supprimer le jumeau</button>
+  </section>
+
   <section class="card">
     <label class="chk" style="margin-bottom:8px"><input id="auto" type="checkbox"> Marquer automatiquement « payé » un prélèvement dont la date est passée</label>
     <div class="foot">
@@ -261,6 +278,10 @@ const TYPES = { expense: "Dépense", debit: "Prélèvement", income: "Revenu" };
 // Copie de sécurité unique, faite avant que cette version ne touche à quoi que ce soit.
 const SAFE_KEY = KEY + "-avant-maj";
 try { const raw = localStorage.getItem(KEY); if (raw && !localStorage.getItem(SAFE_KEY)) localStorage.setItem(SAFE_KEY, raw); } catch {}
+const TWIN_KEY = KEY + "-jumeau", MODE_KEY = KEY + "-mode";
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+let twinOn = lsGet(MODE_KEY) === "twin" && lsGet(TWIN_KEY) != null;   // le jumeau a ses propres données, le réel n'est jamais écrit en mode jumeau
+let storeKey = twinOn ? TWIN_KEY : KEY;
 let state = load();
 let editItem = null, editPlan = null;
 let view = ym(new Date());
@@ -270,7 +291,7 @@ let saveTimer;
 function normEq(e) { return { h: [1, 3, 6, 12, 24, 36, 60].includes(e && e.h) ? e.h : 1, buf: e && e.buf >= 0 ? Math.round(e.buf * 100) / 100 : 0 }; }
 function load() {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
+    const s = JSON.parse(localStorage.getItem(storeKey));
     if (s && Array.isArray(s.items)) return { start: Number(s.start) || 0, items: s.items, plans: Array.isArray(s.plans) ? s.plans : [], eq: normEq(s.eq), auto: s.auto !== false, lastBackup: typeof s.lastBackup === "string" ? s.lastBackup : null };
   } catch {}
   return { start: 0, items: [], plans: [], eq: normEq(), auto: true, lastBackup: null };
@@ -302,7 +323,7 @@ function save() {                       // sauvegarde différée : un seul write
 }
 function persist() {                    // écriture protégée : navigation privée, stockage plein ou bloqué
   clearTimeout(saveTimer);
-  try { localStorage.setItem(KEY, JSON.stringify(state)); if (storageBad) { storageBad = false; showWarn(); } }
+  try { localStorage.setItem(storeKey, JSON.stringify(state)); if (storageBad) { storageBad = false; showWarn(); } }
   catch { if (!storageBad) { storageBad = true; showWarn(); } }
 }
 let storageBad = false;
@@ -330,6 +351,20 @@ function toast(msg, undo) {
   clearTimeout(toastT); toastT = setTimeout(() => { $("toast").hidden = true; undoFn = null; }, 7000);
 }
 $("toast-u").onclick = () => { const f = undoFn; undoFn = null; $("toast").hidden = true; if (f) f(); };
+function emptyRaw() { return JSON.stringify({ start: 0, items: [], plans: [], eq: normEq(), auto: true, lastBackup: null }); }
+function copyRealToTwin() {              // le jumeau repart d'une copie exacte du budget réel
+  if (!twinOn) persist();                // le réel est à jour avant de le copier
+  try { localStorage.setItem(TWIN_KEY, lsGet(KEY) || emptyRaw()); return true; } catch { toast("Impossible de créer le jumeau (stockage plein ou bloqué)."); return false; }
+}
+function twinMode(on) {
+  persist();
+  twinOn = on; storeKey = on ? TWIN_KEY : KEY;
+  try { localStorage.setItem(MODE_KEY, on ? "twin" : "real"); } catch {}
+  state = load(); editItem = editPlan = null; pending = []; renderReview();
+  view = ym(new Date());
+  if (extendPlans() | autoPay()) persist();
+  reindex(); render();
+}
 const restore = snap => { state = JSON.parse(snap); state.eq = normEq(state.eq); save(); render(); };
 
 function ym(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
@@ -447,7 +482,19 @@ $("eq-h").addEventListener("change", e => { state.eq.h = +e.target.value; save()
 $("eq-buf").addEventListener("input", e => { state.eq.buf = Math.max(0, round(parseFloat(e.target.value) || 0)); save(); renderEq(); });
 
 // ---------- Rendu ----------
+function renderMode() {
+  document.body.dataset.mode = twinOn ? "twin" : "real";
+  $("twin-bar").hidden = !twinOn;
+  $("mode-real").setAttribute("aria-pressed", String(!twinOn));
+  $("mode-twin").setAttribute("aria-pressed", String(twinOn));
+  $("title").textContent = twinOn ? "👯 Mon Budget · jumeau" : "💶 Mon Budget";
+  document.title = twinOn ? "Mon Budget (jumeau)" : "Mon Budget";
+  const has = lsGet(TWIN_KEY) != null;
+  $("twin-msg").textContent = has ? (twinOn ? "Tu es dans le jumeau." : "Un jumeau existe : clique sur « 👯 Jumeau » en haut pour l'ouvrir.") : "Pas encore de jumeau : clique sur « 👯 Jumeau » en haut pour le créer.";
+  $("twin-reset").hidden = !has; $("twin-del").hidden = !has;
+}
 function render() {
+  renderMode(); renderBackup();
   $("month").textContent = monthLabel(view);
   const c = compute(view);
   const set = (id, v, colored) => { const e = $(id); e.textContent = eur.format(v); if (colored) e.className = (e.className.replace(/\b(pos|neg)\b/g, "") + " " + cls(v)).trim(); };
@@ -657,7 +704,7 @@ function renderBackup() {
   const d = state.lastBackup, n = d ? Math.round((Date.parse(todayISO() + "T00:00") - Date.parse(d + "T00:00")) / 864e5) : null;
   $("bk").textContent = n == null ? "Aucune sauvegarde exportée" : n === 0 ? "Sauvegarde exportée aujourd'hui" : `Dernière sauvegarde : il y a ${n} jour${n > 1 ? "s" : ""}`;
   $("bk").className = state.items.length > 5 && (n == null || n > 30) ? "warn" : "";
-  $("export-safe").hidden = !safeRaw();
+  $("export-safe").hidden = !safeRaw() || twinOn;
 }
 function saveFile(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -666,13 +713,13 @@ function saveFile(name, text, type) {
 }
 $("export").onclick = () => {
   state.lastBackup = todayISO(); save(); renderBackup();
-  saveFile(`budget-${ym(new Date())}.json`, JSON.stringify(state, null, 2), "application/json");
+  saveFile(`budget-${twinOn ? "jumeau-" : ""}${ym(new Date())}.json`, JSON.stringify(state, null, 2), "application/json");
 };
 $("export-csv").onclick = () => {                      // tableur (Excel français : séparateur « ; », UTF-8 avec BOM)
   const txt = s => { s = String(s); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   const rows = [...state.items].sort((a, b) => a.date.localeCompare(b.date)).map(i =>
     [i.date, txt(TYPES[i.type]), txt(i.label), txt(i.cat || ""), (i.type === "income" ? "" : "-") + String(i.amount).replace(".", ","), i.type === "debit" ? (i.paid ? "payé" : "à venir") : ""].join(";"));
-  saveFile(`budget-${ym(new Date())}.csv`, "\ufeffDate;Type;Libellé;Catégorie;Montant;Statut\r\n" + rows.join("\r\n"), "text/csv;charset=utf-8");
+  saveFile(`budget-${twinOn ? "jumeau-" : ""}${ym(new Date())}.csv`, "\ufeffDate;Type;Libellé;Catégorie;Montant;Statut\r\n" + rows.join("\r\n"), "text/csv;charset=utf-8");
 };
 const safeRaw = () => { try { return localStorage.getItem(SAFE_KEY); } catch { return null; } };
 $("export-safe").onclick = () => { const r = safeRaw(); if (r) saveFile("budget-copie-avant-mise-a-jour.json", r, "application/json"); };
@@ -924,6 +971,32 @@ $("imp-go").addEventListener("click", () => {
   pending = []; renderReview(); render();
   impMsg(`${rows.length} lignes importées.` + (pendingKind === "statement" ? " Pense à vérifier ton solde actuel (✎ en haut) : le relevé a pu modifier le total." : ""));
 });
+
+$("mode-real").onclick = () => { if (twinOn) twinMode(false); };
+$("twin-back").onclick = () => twinMode(false);
+$("mode-twin").onclick = () => {
+  if (twinOn) return;
+  if (lsGet(TWIN_KEY) == null) {
+    if (!confirm("Créer ton budget jumeau ? C'est une copie de tes chiffres actuels que tu pourras modifier sans toucher à ton budget réel.")) return;
+    if (!copyRealToTwin()) return;
+  }
+  twinMode(true);
+};
+$("twin-reset").onclick = () => {
+  if (!confirm("Remplacer le jumeau par une copie de tes chiffres réels actuels ? Les modifications faites dans le jumeau seront perdues.")) return;
+  if (twinOn) persist();
+  const old = lsGet(TWIN_KEY);
+  if (!copyRealToTwin()) return;
+  if (twinOn) { state = load(); reindex(); }
+  render();
+  toast("Jumeau remis à l'identique du réel", () => { try { localStorage.setItem(TWIN_KEY, old); } catch {} if (twinOn) { state = load(); reindex(); } render(); });
+};
+$("twin-del").onclick = () => {
+  if (!confirm("Supprimer le jumeau ? Ton budget réel n'est pas touché.")) return;
+  if (twinOn) twinMode(false);
+  try { localStorage.removeItem(TWIN_KEY); localStorage.setItem(MODE_KEY, "real"); } catch {}
+  render();
+};
 
 $("date").value = todayISO();
 setAddType("expense");

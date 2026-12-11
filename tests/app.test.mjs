@@ -145,3 +145,50 @@ test("export CSV : séparateur « ; », montants signés, pas d'injection de for
   assert.match(text, /2026-11-02;"Dépense";"'=HYPERLINK\(1\)";"Test";-10,5;/);
   assert.match(text, /2026-11-03;"Revenu";"Salaire";"";100;/);
 });
+
+// ---------- Budget jumeau ----------
+const TWIN = KEY + "-jumeau";
+const click = (w, id) => w.document.getElementById(id).click();
+
+test("jumeau : copie exacte, modifications isolées, réel jamais touché", async () => {
+  const seed = JSON.stringify(oldData());
+  const w = boot(seed), d = w.document;
+  const realBefore = w.localStorage.getItem(KEY);
+  click(w, "mode-twin");                                         // crée le jumeau puis l'ouvre
+  assert.equal(d.body.dataset.mode, "twin");
+  assert.equal(d.getElementById("twin-bar").hidden, false);
+  assert.deepEqual(JSON.parse(w.localStorage.getItem(TWIN)), JSON.parse(realBefore), "le jumeau démarre en copie exacte");
+  d.getElementById("label").value = "Voiture"; d.getElementById("amount").value = "9000"; d.getElementById("cat").value = "Test";
+  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(250);
+  assert.ok(JSON.parse(w.localStorage.getItem(TWIN)).items.some(i => i.label === "Voiture"), "la modification est dans le jumeau");
+  assert.equal(w.localStorage.getItem(KEY), realBefore, "le réel n'a pas bougé d'un octet");
+  click(w, "mode-real");
+  assert.equal(d.body.dataset.mode, "real");
+  assert.ok(!JSON.parse(w.localStorage.getItem(KEY)).items.some(i => i.label === "Voiture"));
+  assert.equal(w.localStorage.getItem(KEY), realBefore);
+});
+
+test("jumeau : le mode est mémorisé, et sans jumeau on reste en réel", async () => {
+  const w = boot(JSON.stringify(oldData()));
+  click(w, "mode-twin");
+  assert.equal(w.localStorage.getItem(KEY + "-mode"), "twin");
+  click(w, "mode-real");
+  assert.equal(w.localStorage.getItem(KEY + "-mode"), "real");
+  assert.equal(boot(null).document.body.dataset.mode, "real");
+});
+
+test("jumeau : recopier le réel, puis supprimer le jumeau", async () => {
+  const w = boot(JSON.stringify(oldData())), d = w.document;
+  click(w, "mode-twin");
+  d.getElementById("label").value = "Essai"; d.getElementById("amount").value = "1"; 
+  d.getElementById("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(250);
+  click(w, "twin-reset");
+  await tick(250);
+  assert.ok(!JSON.parse(w.localStorage.getItem(TWIN)).items.some(i => i.label === "Essai"));
+  click(w, "twin-del");
+  assert.equal(w.localStorage.getItem(TWIN), null);
+  assert.equal(d.body.dataset.mode, "real");
+  assert.equal(stored(w).start, 1234.56);
+});
